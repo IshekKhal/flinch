@@ -13,6 +13,7 @@ Detects and redacts on-screen secrets in real time with zero cloud APIs, externa
 [![Params](https://img.shields.io/badge/params-2.70M-374151)](#architecture)
 [![License](https://img.shields.io/badge/license-Apache--2.0-2563eb)](LICENSE)
 [![CI](https://github.com/IshekKhal/flinch/actions/workflows/ci.yml/badge.svg)](https://github.com/IshekKhal/flinch/actions/workflows/ci.yml)
+[![Sponsors](https://img.shields.io/badge/sponsors-IshekKhal-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/IshekKhal)
 
 <br>
 
