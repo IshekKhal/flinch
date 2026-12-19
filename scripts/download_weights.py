@@ -1,4 +1,4 @@
-"""Download and SHA256-verify Flinch v9 ONNX weights."""
+"""Download and SHA256-verify Flinch v9 ONNX weights (and config.json from Hugging Face)."""
 from __future__ import annotations
 
 import argparse
@@ -6,7 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 import urllib.request
 
-HF_REPO_ID = "IshekKhal/flinch"
+HF_REPO_ID = "ishekkhal/flinch"
 GH_RELEASE_TAG = "v0.9.0"
 GH_RELEASE_BASE = f"https://github.com/IshekKhal/flinch/releases/download/{GH_RELEASE_TAG}"
 
@@ -29,6 +29,18 @@ def download_weights(
 ) -> Path:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    if source == "hf":
+        from huggingface_hub import hf_hub_download
+
+        cfg_path = Path(
+            hf_hub_download(
+                repo_id=repo_id,
+                filename="config.json",
+                local_dir=str(out_dir),
+            )
+        )
+        print(f"[ok] {cfg_path} (manifest)")
 
     for filename, expected_prefix in WEIGHT_SPECS.items():
         dest = out_dir / filename

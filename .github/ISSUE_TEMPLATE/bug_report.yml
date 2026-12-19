@@ -1,0 +1,44 @@
+name: Bug report
+description: Report a crash, wrong box coordinates, CLI error, or download issue.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never paste real API keys, tokens, passwords, personal screenshots, or StreamBench media. Use synthetic examples only.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Concise description of the bug and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        python redact.py --input synthetic.png --output out.png --mode black
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: OS, Python version, ONNX Runtime version, and execution provider (CoreML / CPU).
+      placeholder: macOS 15, Python 3.11, onnxruntime 1.20.0, CoreML
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or traceback
+      render: shell
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety confirmation
+      options:
+        - label: This report contains zero real credentials, personal PII, or StreamBench media.
+          required: true

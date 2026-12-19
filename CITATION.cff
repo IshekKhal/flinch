@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+title: "Flinch"
+message: "If you use Flinch in your research or software, please cite it using this metadata."
+type: software
+authors:
+  - given-names: "Abhishek"
+    family-names: "Khanra"
+version: "0.9.0"
+date-released: "2026-12-19"
+license: "Apache-2.0"
+repository-code: "https://github.com/IshekKhal/flinch"
+url: "https://huggingface.co/ishekkhal/flinch"
+keywords:
+  - privacy
+  - pii-detection
+  - ocr
+  - onnx
+  - computer-vision
+  - real-time
+  - redaction

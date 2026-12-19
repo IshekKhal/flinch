@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: GitHub Discussions (Questions & Ideas)
+    url: https://github.com/IshekKhal/flinch/discussions
+    about: Ask usage questions, share integrations, or discuss v10 ideas.
+  - name: Hugging Face Model Card & Weights
+    url: https://huggingface.co/ishekkhal/flinch
+    about: Download v9 ONNX weights and config.json manifest.
+  - name: Security Advisories
+    url: https://github.com/IshekKhal/flinch/security/advisories/new
+    about: Report vulnerabilities privately.
