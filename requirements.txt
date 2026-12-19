@@ -1,0 +1,5 @@
+# Minimal ONNX inference & weight download dependencies
+onnxruntime>=1.20.0
+opencv-python-headless>=4.8.0
+numpy>=1.26.0
+huggingface-hub>=1.0,<2

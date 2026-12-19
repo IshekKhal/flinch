@@ -1,0 +1,2 @@
+# Optional: only required if you import the PyTorch nn.Module definitions in models/
+torch>=2.5.0

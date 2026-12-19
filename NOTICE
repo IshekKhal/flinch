@@ -1,0 +1,39 @@
+Flinch (Flinch-2.7M, v9)
+Copyright 2026 Abhishek Khanra
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-Party Training Components & Attribution
+---------------------------------------------
+The following open-licensed artifacts were used offline during training of the
+Flinch v9 model weights. None of these weights, codebases, or raw datasets are
+redistributed in this repository or in the published ONNX weight bundle.
+
+1. PaddlePaddle/PP-OCRv6_tiny_det_onnx (Apache License 2.0)
+   Source: https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx
+   Usage: Offline soft-target teacher for Stage 1 (det_v8.onnx) distillation on
+   COCO val2017 images only. Zero teacher weights or Paddle code are shipped.
+
+2. COCO val2017 (Creative Commons Attribution 4.0 International, CC-BY 4.0)
+   Source: http://images.cocodataset.org/zips/val2017.zip
+   Usage: 3,429 real-world background photos for offline Stage 1 distillation
+   and synthetic street-scene compositing.
+
+3. nvidia/Nemotron-PII (Creative Commons Attribution 4.0 International, CC-BY 4.0)
+   Source: https://huggingface.co/datasets/nvidia/Nemotron-PII
+   Usage: Offline Stage 3 PII text diversity (generic date/time/job-title labels
+   excluded).
+
+4. piimb/privy (MIT License)
+   Source: https://huggingface.co/datasets/piimb/privy
+   Usage: Offline Stage 3 developer log/JSON/SQL/XML/API secret patterns.
+
+External Evaluation Benchmark Notice
+------------------------------------
+StreamBench 1.1 (https://github.com/IgorBlink/StreamBench, by Igor Blink / Heka
+Labs) states in its NOTICE.md that no public license has been selected for its
+code, data, or artwork. StreamBench 1.1 is an external, read-only evaluation
+benchmark. No StreamBench code, videos, frames, annotations, or artwork are
+included in this repository, included in release bundles, or used for training
+or distillation. To reproduce the published StreamBench 1.1 evaluation numbers,
+install StreamBench separately from upstream and point it at
+eval/streambench_system.py.
