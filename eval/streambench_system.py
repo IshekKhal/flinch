@@ -1,4 +1,4 @@
-"""External StreamBench 1.1 adapter for Flinch v9.
+"""External StreamBench 1.1 adapter for Flinch v0.10.0 (v10d).
 
 Point an independently installed StreamBench checkout at this file; no StreamBench
 code, data, or artwork is bundled in this repository.
@@ -19,7 +19,7 @@ from flinch import BOX_THRESH, DEFAULT_WEIGHT_FILES, FlinchPipeline
 
 
 class System:
-    name = "flinch-v9"
+    name = "flinch-v10d"
 
     def __init__(self, argv: list[str] | None = None) -> None:
         parser = argparse.ArgumentParser(add_help=False)

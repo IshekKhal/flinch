@@ -1,4 +1,4 @@
-"""Flinch v9: 3-stage ONNX visual privacy detection pipeline (no PyTorch required at inference)."""
+"""Flinch v0.10.0 (v10d): 3-stage ONNX visual privacy detection pipeline (no PyTorch required at inference)."""
 from __future__ import annotations
 
 from hashlib import sha256
@@ -15,17 +15,17 @@ CHARSET = "".join(chr(c) for c in range(32, 127)) + "•"
 CROP_H, CROP_W = 32, 192
 MAX_CHARS = 128
 
-# v9 inference defaults evaluated on StreamBench 1.1.
-BOX_THRESH = 0.35
+# v0.10.0 (v10d) inference defaults evaluated on StreamBench 1.1.
+BOX_THRESH = 0.75
 HOLD_FRAMES = 2
 DET_SIZE = 640
 OCR_BATCH = 32
-MAX_OCR_BOXES = 96
+MAX_OCR_BOXES = 128
 
 DEFAULT_WEIGHT_FILES = {
     "det": "det_v8.onnx",
     "ocr": "ocr_v7_b32.onnx",
-    "layout": "layout_v9.onnx",
+    "layout": "layout_v10d.onnx",
 }
 
 
@@ -83,8 +83,11 @@ def _file_sha(path: Path) -> str:
 
 def _box_priority(box: tuple[int, int, int, int]) -> float:
     _, _, bw, bh = box
-    aspect = min(bw / max(float(bh), 1.0), 15.0)
-    return float(bw * bh) * (1.0 + 0.1 * aspect)
+    raw_ar = bw / max(float(bh), 1.0)
+    aspect = min(raw_ar, 15.0)
+    # Strongly prioritize wide single-line boxes (connstr / widget / magiclink) so caps never clip them.
+    wide_boost = 4.0 if raw_ar > 6.0 else 1.0
+    return float(bw * bh) * (1.0 + 0.1 * aspect) * wide_boost
 
 
 def _box_iou(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> float:
@@ -262,7 +265,7 @@ class FlinchPipeline:
         for p in (det_path, ocr_path, layout_path):
             if not p.is_file():
                 raise FileNotFoundError(
-                    f"Missing weight file: {p}. Run `python scripts/download_weights.py` to fetch v9 ONNX weights."
+                    f"Missing weight file: {p}. Run `python scripts/download_weights.py` to fetch v0.10.0 (v10d) ONNX weights."
                 )
 
         self.threshold = float(threshold)
@@ -291,7 +294,7 @@ class FlinchPipeline:
         )
 
         self.metadata = {
-            "version": "v9",
+            "version": "0.10.0",
             "threshold": self.threshold,
             "max_chars": MAX_CHARS,
             "hold_frames": self.hold_frames,
@@ -330,8 +333,8 @@ class FlinchPipeline:
 
     def _lookup_box_cache(self, bx: int, by: int, bw: int, bh: int, patch: np.ndarray) -> str | None:
         for cx, cy, cw, ch, c_patch, c_text in self._box_cache:
-            if abs(bx - cx) <= 4 and abs(by - cy) <= 4 and abs(bw - cw) <= 4 and abs(bh - ch) <= 4:
-                if float(cv2.absdiff(patch, c_patch).mean()) < 4.0:
+            if abs(bx - cx) <= 2 and abs(by - cy) <= 2 and abs(bw - cw) <= 2 and abs(bh - ch) <= 2:
+                if float(cv2.absdiff(patch, c_patch).mean()) < 1.5:
                     return c_text
         return None
 
@@ -355,7 +358,7 @@ class FlinchPipeline:
         thumb = cv2.resize(gray, (320, 180), interpolation=cv2.INTER_AREA)
         if self._prev_thumb is not None:
             diff = cv2.absdiff(thumb, self._prev_thumb)
-            if int(diff.max()) <= 3:
+            if int(diff.max()) <= 1:
                 return self._cached_boxes
 
         det_bgr, det_scale, det_pad_x, det_pad_y = letterbox_image(frame, DET_SIZE)

@@ -5,8 +5,8 @@ type: software
 authors:
   - given-names: "Abhishek"
     family-names: "Khanra"
-version: "0.9.0"
-date-released: "2026-12-19"
+version: "0.10.0"
+date-released: "2026-12-25"
 license: "Apache-2.0"
 repository-code: "https://github.com/IshekKhal/flinch"
 url: "https://huggingface.co/ishekkhal/flinch"

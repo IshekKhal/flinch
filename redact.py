@@ -1,4 +1,4 @@
-"""Minimal CLI to redact sensitive text and QR codes in an image or video with Flinch v9."""
+"""Minimal CLI to redact sensitive text and QR codes in an image or video with Flinch v0.10.0."""
 from __future__ import annotations
 
 import argparse
@@ -85,11 +85,11 @@ def _run_video(pipe: FlinchPipeline, src: Path, dst: Path, mode: str) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Redact secrets in an image or video using Flinch v9.")
+    parser = argparse.ArgumentParser(description="Redact secrets in an image or video using Flinch v0.10.0.")
     parser.add_argument("-i", "--input", type=Path, required=True, help="Input image or video path.")
     parser.add_argument("-o", "--output", type=Path, required=True, help="Output image or video path.")
     parser.add_argument("--weights-dir", type=Path, default=Path("checkpoints"), help="Directory containing the 3 ONNX files.")
-    parser.add_argument("--download", action="store_true", help="Download missing v9 weights before running.")
+    parser.add_argument("--download", action="store_true", help="Download missing v0.10.0 weights before running.")
     parser.add_argument("--source", choices=("hf", "github"), default="hf", help="Download source when --download is set.")
     parser.add_argument("--mode", choices=("black", "blur", "pixelate", "box"), default="black", help="Redaction style.")
     parser.add_argument("--thresh", type=float, default=BOX_THRESH, help=f"Stage 3 box threshold (default: {BOX_THRESH}).")

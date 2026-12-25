@@ -1,4 +1,4 @@
-"""Download and SHA256-verify Flinch v9 ONNX weights (and config.json from Hugging Face)."""
+"""Download and SHA256-verify Flinch v0.10.0 (v10d) ONNX weights (and config.json from Hugging Face)."""
 from __future__ import annotations
 
 import argparse
@@ -7,13 +7,13 @@ from pathlib import Path
 import urllib.request
 
 HF_REPO_ID = "ishekkhal/flinch"
-GH_RELEASE_TAG = "v0.9.0"
+GH_RELEASE_TAG = "v0.10.0"
 GH_RELEASE_BASE = f"https://github.com/IshekKhal/flinch/releases/download/{GH_RELEASE_TAG}"
 
 WEIGHT_SPECS = {
     "det_v8.onnx": "234c0aed67a4b30e",
     "ocr_v7_b32.onnx": "4ec605a1aca651b2",
-    "layout_v9.onnx": "709ab34d247249d9",
+    "layout_v10d.onnx": "568b95f42ee26bbc",
 }
 
 
@@ -75,7 +75,7 @@ def download_weights(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Download Flinch v9 ONNX weights.")
+    parser = argparse.ArgumentParser(description="Download Flinch v0.10.0 (v10d) ONNX weights.")
     parser.add_argument("--out-dir", type=Path, default=Path("checkpoints"))
     parser.add_argument("--source", choices=("hf", "github"), default="hf")
     parser.add_argument("--repo-id", default=HF_REPO_ID)
