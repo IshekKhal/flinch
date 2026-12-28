@@ -11,8 +11,8 @@ __pycache__/
 
 # Model weights & local outputs (download weights from Hugging Face or GitHub Releases)
 checkpoints/
-release_hf_v9/
-release_public_v9/
+release_public_v10/
+release_public_v12/
 runs/
 data/
 external/
