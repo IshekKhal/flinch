@@ -22,7 +22,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Compile Python modules
-        run: python -m py_compile flinch.py redact.py scripts/download_weights.py eval/streambench_system.py models/det_postprocess.py
+        run: python -m py_compile flinch.py redact.py scripts/download_weights.py eval/streambench_system.py models/det_postprocess.py models/ocr_vocab.py models/detector.py models/line_ocr.py models/layout_transformer.py
 
       - name: Check imports and pure-numpy OCR helpers
         run: |
@@ -30,21 +30,42 @@ jobs:
           import numpy as np
           import flinch
           import redact
+          from models import ocr_vocab
           from scripts import download_weights
           from eval import streambench_system
 
-          img = np.full((64, 240, 3), 24, dtype=np.uint8)
-          crop = flinch.prepare_line_crop(img, (10, 10, 160, 28))
-          assert crop.shape == (1, 32, 192) and crop.dtype == np.float32
+          img = np.full((64, 360, 3), 24, dtype=np.uint8)
+          crop = flinch.prepare_line_crop(img, (10, 10, 220, 28))
+          assert crop.shape == (1, 32, 320) and crop.dtype == np.float32
 
-          logits = np.full((2, 48, 97), -10.0, dtype=np.float32)
+          assert ocr_vocab.OCR_V8_NUM_CLASSES == 265
+          assert ocr_vocab.LAYOUT_V12_VOCAB_SIZE == 266
+          assert flinch.DEFAULT_WEIGHT_FILES == {
+              "det": "det_v9.onnx",
+              "ocr": "ocr_v8_b32.onnx",
+              "layout": "layout_v12b.onnx",
+          }
+          assert flinch.DET_W == 960 and flinch.DET_H == 544
+          assert flinch.DET_TEXT_THRESH == 0.85
+          assert flinch.MAX_SINGLE_AR == 10.0 and flinch.OCR_STRIDE == 0.60
+          assert flinch.BOX_THRESH == 0.50
+
+          # Test CTC decode with ASCII ('A'), Extended Latin ('ü'), and Cyrillic ('Ж').
+          idx_a = ocr_vocab.OCR_V8_CHAR_TO_IDX["A"]
+          idx_u = ocr_vocab.OCR_V8_CHAR_TO_IDX["ü"]
+          idx_z = ocr_vocab.OCR_V8_CHAR_TO_IDX["Ж"]
+          logits = np.full((2, 80, ocr_vocab.OCR_V8_NUM_CLASSES), -10.0, dtype=np.float32)
           logits[:, :, 0] = 10.0
-          # Emit 'A' (index 34 = ord('A')-32+1) repeated then blank then 'B' (35)
-          logits[0, 1:3, 34] = 12.0
-          logits[0, 5, 35] = 12.0
+          logits[0, 1:3, idx_a] = 12.0
+          logits[0, 5, idx_u] = 12.0
+          logits[0, 8, idx_z] = 12.0
           decoded = flinch.ctc_greedy_decode(logits)
-          assert decoded == ["AB", ""], decoded
+          assert decoded == ["AüЖ", ""], decoded
+
+          enc = ocr_vocab.encode_for_layout_v12("AüЖ")
+          assert len(enc) == 128 and enc[:4] == [idx_a, idx_u, idx_z, 0]
           assert download_weights.HF_REPO_ID == "ishekkhal/flinch"
+          assert download_weights.GH_RELEASE_TAG == "v0.12.0"
           print("Smoke checks passed.")
           PY
 

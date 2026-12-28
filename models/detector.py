@@ -23,7 +23,7 @@ class DSConv(nn.Module):
 
 
 class TextQRDetector(nn.Module):
-    """Input [B, 3, 640, 640] BGR -> Output [B, 2, 320, 320] (text_kernel, qr_region) logits."""
+    """Input [B, 3, H, W] BGR (e.g. 544x960 in v0.12.0) -> Output [B, 2, H/2, W/2] (text_kernel, qr_region) logits."""
 
     def __init__(self, fpn_ch: int = 128, hi_ch: int = 64) -> None:
         super().__init__()

@@ -1,16 +1,16 @@
-Flinch (Flinch-2.7M, v0.10.0 / v10d)
+Flinch (Flinch-3.69M, v0.12.0 / v12b)
 Copyright 2026 Abhishek Khanra
 Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 Third-Party Training Components & Attribution
 ---------------------------------------------
 The following open-licensed artifacts were used offline during training of the
-Flinch v0.10.0 (v10d) model weights. None of these weights, codebases, or raw datasets are
+Flinch v0.12.0 (v12b) model weights. None of these weights, codebases, or raw datasets are
 redistributed in this repository or in the published ONNX weight bundle.
 
 1. PaddlePaddle/PP-OCRv6_tiny_det_onnx (Apache License 2.0)
    Source: https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx
-   Usage: Offline soft-target teacher for Stage 1 (det_v8.onnx) distillation on
+   Usage: Offline soft-target teacher for Stage 1 (det_v9.onnx) distillation on
    COCO val2017 images only. Zero teacher weights or Paddle code are shipped.
 
 2. COCO val2017 (Creative Commons Attribution 4.0 International, CC-BY 4.0)
@@ -20,17 +20,17 @@ redistributed in this repository or in the published ONNX weight bundle.
 
 3. nvidia/Nemotron-PII (Creative Commons Attribution 4.0 International, CC-BY 4.0)
    Source: https://huggingface.co/datasets/nvidia/Nemotron-PII
-   Usage: Offline Stage 3 PII text diversity (generic date/time/job-title labels
-   excluded).
+   Usage: Offline Stage 3 PII text diversity (generic date, time, and job title
+   labels excluded).
 
 4. piimb/privy (MIT License)
    Source: https://huggingface.co/datasets/piimb/privy
-   Usage: Offline Stage 3 developer log/JSON/SQL/XML/API secret patterns.
+   Usage: Offline Stage 3 developer log, JSON, SQL, XML, and API secret patterns.
 
 5. CobuildX-AI/CredDetX (Creative Commons Attribution 4.0 International, CC-BY 4.0)
    Source: https://huggingface.co/datasets/CobuildX-AI/CredDetX
-   Usage: Positive credential/connection-string examples from the dev split
-   used during offline Stage 3 v10d training (no negatives used).
+   Usage: Positive credential and connection string examples from the dev split
+   used during offline Stage 3 training (no negatives used).
 
 External Evaluation Benchmark Notice
 ------------------------------------

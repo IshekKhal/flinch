@@ -155,3 +155,117 @@ class LayoutPrivacyTransformer(nn.Module):
         char_logits_flat = self.char_head(F.gelu(seq_flat + ctx_flat)).squeeze(1)
         char_logits = char_logits_flat.reshape(b, n, seq_len)
         return box_logits, char_logits
+
+
+class LayoutPrivacyTransformerV11(nn.Module):
+    """4-layer 2D Relative Spatial Bias Transformer (v11), geom[:, 5] = 0.0 (no bip39_density)."""
+
+    def __init__(
+        self,
+        vocab_size: int = 256,
+        d_model: int = 160,
+        nhead: int = 4,
+        num_layers: int = 4,
+        dim_ff: int = 384,
+        dropout: float = 0.1,
+    ) -> None:
+        super().__init__()
+        self.d_model = d_model
+        self.nhead = nhead
+        self.char_enc = CharEncoder(vocab_size=vocab_size, d_char=128, d_model=d_model)
+        # geom channels: [x, y, w, h, aspect_norm, 0.0] (no bip39_density)
+        self.geom_proj = nn.Sequential(
+            nn.Linear(6, d_model),
+            nn.LayerNorm(d_model),
+            nn.GELU(),
+            nn.Linear(d_model, d_model),
+        )
+        self.fuse = nn.Sequential(
+            nn.Linear(d_model * 2, d_model),
+            nn.LayerNorm(d_model),
+            nn.GELU(),
+        )
+        # 2D Relative Spatial Attention Bias MLP:
+        # [dx, dy, abs_dx, abs_dy, same_row, same_col] -> [nhead]
+        self.spatial_bias = nn.Sequential(
+            nn.Linear(6, 16),
+            nn.GELU(),
+            nn.Linear(16, nhead),
+        )
+        self.layers = nn.ModuleList(
+            [CrossLineBlock(d_model=d_model, nhead=nhead, dim_ff=dim_ff, dropout=dropout) for _ in range(num_layers)]
+        )
+        self.final_norm = nn.LayerNorm(d_model)
+        self.box_head = nn.Sequential(
+            nn.Linear(d_model, d_model),
+            nn.GELU(),
+            nn.Linear(d_model, 1),
+        )
+        self.char_head = nn.Conv1d(d_model, 1, kernel_size=1)
+
+    def _compute_spatial_bias(self, geom: torch.Tensor) -> torch.Tensor:
+        """Compute additive 2D pairwise attention bias [B, nhead, N, N] from geom [B, N, 6]."""
+        x = geom[..., 0]
+        y = geom[..., 1]
+        w = geom[..., 2]
+        h = geom[..., 3]
+        cx = x + 0.5 * w
+        cy = y + 0.5 * h
+        dx = cx.unsqueeze(1) - cx.unsqueeze(2)
+        dy = cy.unsqueeze(1) - cy.unsqueeze(2)
+        abs_dx = dx.abs()
+        abs_dy = dy.abs()
+        max_h = torch.maximum(h.unsqueeze(2), h.unsqueeze(1))
+        max_w = torch.maximum(w.unsqueeze(2), w.unsqueeze(1))
+        same_row = (abs_dy < max_h * 0.8).to(dtype=geom.dtype)
+        same_col = (abs_dx < max_w * 0.8).to(dtype=geom.dtype)
+        pair_feat = torch.stack([dx, dy, abs_dx, abs_dy, same_row, same_col], dim=-1)
+        return self.spatial_bias(pair_feat).permute(0, 3, 1, 2)
+
+    def forward(self, char_ids: torch.Tensor, geom: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Unbatched ONNX signature: [N, 128], [N, 6] -> (box_logits [N], char_logits [N, 128])."""
+        text_feat, char_seq = self.char_enc(char_ids)
+        geom_feat = self.geom_proj(geom)
+        x = self.fuse(torch.cat([text_feat, geom_feat], dim=-1)).unsqueeze(0)  # [1, N, D]
+        attn_bias = self._compute_spatial_bias(geom.unsqueeze(0))  # [1, nhead, N, N]
+        for layer in self.layers:
+            x = layer(x, attn_bias)
+        ctx = self.final_norm(x).squeeze(0)  # [N, D]
+        box_logits = self.box_head(ctx).squeeze(-1)  # [N]
+        char_logits = self.char_head(F.gelu(char_seq + ctx.unsqueeze(-1))).squeeze(1)  # [N, 128]
+        return box_logits, char_logits
+
+    def forward_batched(
+        self, char_ids: torch.Tensor, geom: torch.Tensor, mask: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Batched training forward: [B, N, 128], [B, N, 6], [B, N] -> (box_logits [B, N], char_logits [B, N, 128])."""
+        b, n, seq_len = char_ids.shape
+        valid_flat = mask.reshape(-1)
+        text_flat = torch.zeros((b * n, self.d_model), device=geom.device, dtype=geom.dtype)
+        has_active = bool(valid_flat.any())
+        if has_active:
+            active_chars = char_ids.reshape(-1, seq_len)[valid_flat]
+            pooled_act, seq_act = self.char_enc(active_chars)
+            text_flat[valid_flat] = pooled_act.to(dtype=text_flat.dtype)
+
+        text_feat = text_flat.reshape(b, n, self.d_model)
+        geom_feat = self.geom_proj(geom)
+        x = self.fuse(torch.cat([text_feat, geom_feat], dim=-1))
+
+        spatial_bias = self._compute_spatial_bias(geom)
+        mask_bias = (1.0 - mask.to(dtype=geom.dtype)).unsqueeze(1).unsqueeze(2) * (-1e4)
+        attn_bias = spatial_bias + mask_bias
+        for layer in self.layers:
+            x = layer(x, attn_bias)
+        ctx = self.final_norm(x)
+        box_logits = self.box_head(ctx).squeeze(-1)
+
+        if has_active:
+            ctx_act = ctx.reshape(b * n, self.d_model)[valid_flat].unsqueeze(-1)
+            char_logits_act = self.char_head(F.gelu(seq_act + ctx_act.to(dtype=seq_act.dtype))).squeeze(1)
+            char_logits_flat = torch.zeros((b * n, seq_len), device=geom.device, dtype=char_logits_act.dtype)
+            char_logits_flat[valid_flat] = char_logits_act
+            char_logits = char_logits_flat.reshape(b, n, seq_len)
+        else:
+            char_logits = torch.zeros((b, n, seq_len), device=geom.device, dtype=box_logits.dtype)
+        return box_logits, char_logits

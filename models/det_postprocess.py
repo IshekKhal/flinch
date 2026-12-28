@@ -1,4 +1,4 @@
-"""Post-processing and aspect-preserving 640x640 letterbox for Stage 1 TextQRDetector."""
+"""Post-processing and aspect-preserving letterbox for Stage 1 TextQRDetector."""
 from __future__ import annotations
 
 import math
@@ -6,17 +6,23 @@ import cv2
 import numpy as np
 
 
-def letterbox_image(img: np.ndarray, target_size: int = 640) -> tuple[np.ndarray, float, int, int]:
-    """Scale longest side to target_size, pad remainder with (114, 114, 114), return (canvas, scale, pad_x, pad_y)."""
+def letterbox_image(
+    img: np.ndarray,
+    target_size: int = 640,
+    target_h: int | None = None,
+) -> tuple[np.ndarray, float, int, int]:
+    """Scale img to fit (target_size, target_h or target_size), pad with (114, 114, 114)."""
+    tw = int(target_size)
+    th = int(target_size if target_h is None else target_h)
     h, w = img.shape[:2]
-    scale = target_size / float(max(h, w, 1))
-    new_w = max(1, min(target_size, int(round(w * scale))))
-    new_h = max(1, min(target_size, int(round(h * scale))))
+    scale = min(tw / float(max(w, 1)), th / float(max(h, 1)))
+    new_w = max(1, min(tw, int(round(w * scale))))
+    new_h = max(1, min(th, int(round(h * scale))))
     interp = cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LINEAR
     resized = cv2.resize(img, (new_w, new_h), interpolation=interp)
-    pad_x = (target_size - new_w) // 2
-    pad_y = (target_size - new_h) // 2
-    canvas = np.full((target_size, target_size, 3), 114, dtype=np.uint8)
+    pad_x = (tw - new_w) // 2
+    pad_y = (th - new_h) // 2
+    canvas = np.full((th, tw, 3), 114, dtype=np.uint8)
     canvas[pad_y:pad_y + new_h, pad_x:pad_x + new_w] = resized
     return canvas, scale, pad_x, pad_y
 
@@ -96,15 +102,19 @@ def extract_boxes(
     pad_x: int = 0,
     pad_y: int = 0,
     in_size: int = 640,
+    in_w: int | None = None,
+    in_h: int | None = None,
 ) -> tuple[list[tuple[int, int, int, int]], list[tuple[int, int, int, int]]]:
     """
     Convert [2, H_hm, W_hm] logits to unshrunk (text_boxes, qr_boxes) in original pixels.
-    When scale is provided, unmaps from letterboxed (in_size x in_size) coordinates back to (orig_w, orig_h).
+    When scale is provided, unmaps from letterboxed (in_w x in_h) coordinates back to (orig_w, orig_h).
     """
     _, hm_h, hm_w = logits.shape
+    eff_w = float(in_size if in_w is None else in_w)
+    eff_h = float(in_size if in_h is None else in_h)
     if scale is not None:
-        stride_x = in_size / float(hm_w)
-        stride_y = in_size / float(hm_h)
+        stride_x = eff_w / float(hm_w)
+        stride_y = eff_h / float(hm_h)
         sx = stride_x / scale
         sy = stride_y / scale
         ox = -pad_x / scale

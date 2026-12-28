@@ -32,7 +32,7 @@ python redact.py --input path/to/synthetic_image.png --output out.png --mode bla
 Before opening a pull request, run the same checks CI runs:
 
 ```bash
-python -m py_compile flinch.py redact.py scripts/download_weights.py eval/streambench_system.py
+python -m py_compile flinch.py redact.py scripts/download_weights.py eval/streambench_system.py models/det_postprocess.py models/ocr_vocab.py models/detector.py models/line_ocr.py models/layout_transformer.py
 ```
 
 Keep pull requests small, avoid committing `.onnx`, `.pt`, `.pth`, or media binaries (except approved docs assets under `assets/`), and never add hardcoded local paths.

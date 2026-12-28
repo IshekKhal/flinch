@@ -1,4 +1,4 @@
-"""Flinch v0.10.0 (v10d): 3-stage ONNX visual privacy detection pipeline (no PyTorch required at inference)."""
+"""Flinch v0.12.0 (v12b): 3-stage ONNX visual privacy detection pipeline (no PyTorch required at inference)."""
 from __future__ import annotations
 
 from hashlib import sha256
@@ -9,72 +9,71 @@ import numpy as np
 import onnxruntime as ort
 
 from models.det_postprocess import extract_boxes, letterbox_image
+from models.ocr_vocab import (
+    OCR_V8_CHARS,
+    OCR_V8_NUM_CLASSES,
+    ctc_greedy_decode_vocab,
+    encode_for_layout_v12,
+)
 
-# Stage 2/3 constants (kept in sync with models/line_ocr.py and models/layout_transformer.py).
-CHARSET = "".join(chr(c) for c in range(32, 127)) + "•"
-CROP_H, CROP_W = 32, 192
+# Stage 2 (ocr_v8_b32) defaults: 32x320 crop, 264 chars + CTC blank = 265 classes.
+CHARSET = OCR_V8_CHARS
+CROP_H, CROP_W = 32, 320
 MAX_CHARS = 128
 
-# v0.10.0 (v10d) inference defaults evaluated on StreamBench 1.1.
-BOX_THRESH = 0.75
+# v0.12.0 (v12b) defaults evaluated on full StreamBench 1.1 (Gate 19).
+BOX_THRESH = 0.50
 HOLD_FRAMES = 2
-DET_SIZE = 640
+DET_W = 960
+DET_H = 544
+DET_TEXT_THRESH = 0.85
 OCR_BATCH = 32
+OCR_PAD_X = 2
+MAX_SINGLE_AR = 10.0
+OCR_STRIDE = 0.60
 MAX_OCR_BOXES = 128
 
 DEFAULT_WEIGHT_FILES = {
-    "det": "det_v8.onnx",
-    "ocr": "ocr_v7_b32.onnx",
-    "layout": "layout_v10d.onnx",
+    "det": "det_v9.onnx",
+    "ocr": "ocr_v8_b32.onnx",
+    "layout": "layout_v12b.onnx",
 }
 
 
-def ctc_greedy_decode(logits: np.ndarray) -> list[str]:
-    """Decode [B, T, 97] logits with greedy CTC collapse."""
-    preds = logits.argmax(axis=-1)
-    out: list[str] = []
-    for seq in preds:
-        chars: list[str] = []
-        prev = 0
-        for idx in seq:
-            idx_int = int(idx)
-            if idx_int != 0 and idx_int != prev:
-                chars.append(CHARSET[idx_int - 1])
-            prev = idx_int
-        out.append("".join(chars))
-    return out
+def ctc_greedy_decode(logits: np.ndarray, charset: str = CHARSET) -> list[str]:
+    """Decode [B, T, C] logits with greedy CTC collapse (index 0 = blank)."""
+    return ctc_greedy_decode_vocab(logits, charset)
 
 
-def prepare_line_crop(bgr_or_gray: np.ndarray, box: tuple[int, int, int, int]) -> np.ndarray:
-    """Crop box, aspect-preserve resize to height 32, right-pad to 192 -> [1, 32, 192] float32."""
+def prepare_line_crop(
+    bgr_or_gray: np.ndarray,
+    box: tuple[int, int, int, int],
+    crop_w: int = CROP_W,
+    crop_h: int = CROP_H,
+    pad_x: int = OCR_PAD_X,
+) -> np.ndarray:
+    """Crop box, aspect-preserve resize to height 32, right-pad to 320 -> [1, 32, 320] float32."""
     ih, iw = bgr_or_gray.shape[:2]
     x, y, w, h = box
-    x0 = max(0, x)
+    x0 = max(0, x - pad_x)
     y0 = max(0, y)
-    x1 = min(iw, x + w)
+    x1 = min(iw, x + w + pad_x)
     y1 = min(ih, y + h)
     crop = bgr_or_gray[y0:y1, x0:x1]
     if crop.size == 0:
-        return np.zeros((1, CROP_H, CROP_W), dtype=np.float32)
+        return np.zeros((1, crop_h, crop_w), dtype=np.float32)
 
     gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
     ch, cw = gray.shape[:2]
-    new_w = max(1, min(CROP_W, round(cw * CROP_H / max(ch, 1))))
-    interp = cv2.INTER_AREA if ch > CROP_H else cv2.INTER_LINEAR
-    resized = cv2.resize(gray, (new_w, CROP_H), interpolation=interp)
+    new_w = max(1, min(crop_w, round(cw * crop_h / max(ch, 1))))
+    interp = cv2.INTER_AREA if ch > crop_h else cv2.INTER_LINEAR
+    resized = cv2.resize(gray, (new_w, crop_h), interpolation=interp)
 
     bg_val = int(np.median(resized[:, -1]))
-    canvas = np.full((CROP_H, CROP_W), bg_val, dtype=np.uint8)
+    canvas = np.full((crop_h, crop_w), bg_val, dtype=np.uint8)
     canvas[:, :new_w] = resized
     norm = (canvas.astype(np.float32) / 255.0 - 0.5) / 0.5
     return norm[None, :, :]
-
-
-def _encode_chars(text: str, max_len: int = MAX_CHARS) -> list[int]:
-    ids = [ord(c) if 0 < ord(c) < 256 else 127 for c in text[:max_len]]
-    if len(ids) < max_len:
-        ids.extend([0] * (max_len - len(ids)))
-    return ids
 
 
 def _file_sha(path: Path) -> str:
@@ -85,7 +84,7 @@ def _box_priority(box: tuple[int, int, int, int]) -> float:
     _, _, bw, bh = box
     raw_ar = bw / max(float(bh), 1.0)
     aspect = min(raw_ar, 15.0)
-    # Strongly prioritize wide single-line boxes (connstr / widget / magiclink) so caps never clip them.
+    # Prioritize wide single-line boxes (connection strings, widgets, magic links) under OCR caps.
     wide_boost = 4.0 if raw_ar > 6.0 else 1.0
     return float(bw * bh) * (1.0 + 0.1 * aspect) * wide_boost
 
@@ -109,7 +108,7 @@ def _subcrop_by_char_span(
     char_logits: np.ndarray,
     char_thresh: float = 0.45,
 ) -> tuple[int, int, int, int]:
-    """Sub-crop horizontally only when len(text) >= 16 and secret span covers 20%-75% of the line."""
+    """Sub-crop horizontally when len(text) >= 16 and the predicted secret span covers 20%-75% of the line."""
     bx, by, bw, bh = box
     if len(text) < 16:
         return box
@@ -134,7 +133,7 @@ def _subcrop_by_char_span(
 
 
 def _split_intercom_block(box: tuple[int, int, int, int]) -> list[tuple[int, int, int, int]]:
-    """Split tall stacked intercom panels (bh >= 40, bw/bh < 1.8) into readable single-row strips."""
+    """Split tall stacked panels (bh >= 40, bw/bh < 1.8) into single-row strips."""
     bx, by, bw, bh = box
     if bh < 40 or bh <= 0 or (bw / float(bh)) >= 1.8:
         return [box]
@@ -151,15 +150,19 @@ def _split_intercom_block(box: tuple[int, int, int, int]) -> list[tuple[int, int
     return strips if strips else [box]
 
 
-def _split_wide_box(box: tuple[int, int, int, int]) -> list[tuple[int, int, int, int]]:
-    """Split wide single-line boxes (bw/bh > 8.0) into overlapping horizontal chunks for full-res OCR."""
+def _split_wide_box(
+    box: tuple[int, int, int, int],
+    max_single_ar: float = MAX_SINGLE_AR,
+    stride_frac: float = OCR_STRIDE,
+) -> list[tuple[int, int, int, int]]:
+    """Split wide single-line boxes (bw/bh > max_single_ar) into overlapping horizontal chunks."""
     bx, by, bw, bh = box
-    if bh <= 0 or (bw / float(bh)) <= 8.0:
+    if bh <= 0 or (bw / float(bh)) <= max_single_ar:
         return [box]
-    chunk_w = max(int(7.5 * bh), 32)
+    chunk_w = max(int((max_single_ar - 0.5) * bh), 32)
     if bw <= chunk_w:
         return [box]
-    stride = max(16, int(round(chunk_w * 0.78)))
+    stride = max(16, int(round(chunk_w * stride_frac)))
     chunks: list[tuple[int, int, int, int]] = []
     cx = bx
     end_x = bx + bw
@@ -248,7 +251,7 @@ def apply_redaction(
 
 
 class FlinchPipeline:
-    """Stateful 3-stage ONNX visual privacy detector (returns (x, y, w, h) pixel boxes)."""
+    """Stateful 3-stage ONNX visual privacy detector returning (x, y, w, h) pixel boxes."""
 
     def __init__(
         self,
@@ -257,6 +260,12 @@ class FlinchPipeline:
         layout_path: Path | str = Path("checkpoints") / DEFAULT_WEIGHT_FILES["layout"],
         threshold: float = BOX_THRESH,
         hold_frames: int = HOLD_FRAMES,
+        det_w: int = DET_W,
+        det_h: int = DET_H,
+        det_text_thresh: float = DET_TEXT_THRESH,
+        ocr_pad_x: int = OCR_PAD_X,
+        max_single_ar: float = MAX_SINGLE_AR,
+        ocr_stride: float = OCR_STRIDE,
         device: str = "auto",
     ) -> None:
         det_path = Path(det_path)
@@ -265,11 +274,17 @@ class FlinchPipeline:
         for p in (det_path, ocr_path, layout_path):
             if not p.is_file():
                 raise FileNotFoundError(
-                    f"Missing weight file: {p}. Run `python scripts/download_weights.py` to fetch v0.10.0 (v10d) ONNX weights."
+                    f"Missing weight file: {p}. Run `python scripts/download_weights.py` to fetch v0.12.0 (v12b) ONNX weights."
                 )
 
         self.threshold = float(threshold)
         self.hold_frames = int(hold_frames)
+        self.det_w = int(det_w)
+        self.det_h = int(det_h)
+        self.det_text_thresh = float(det_text_thresh)
+        self.ocr_pad_x = int(ocr_pad_x)
+        self.max_single_ar = float(max_single_ar)
+        self.ocr_stride = float(ocr_stride)
 
         opts = ort.SessionOptions()
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
@@ -293,13 +308,27 @@ class FlinchPipeline:
             str(layout_path), sess_options=opts, providers=["CPUExecutionProvider"]
         )
 
+        ocr_in_shape = self.ocr_sess.get_inputs()[0].shape
+        ocr_out_shape = self.ocr_sess.get_outputs()[0].shape
+        self.ocr_crop_w = int(ocr_in_shape[3]) if isinstance(ocr_in_shape[3], int) else CROP_W
+        self.ocr_num_classes = int(ocr_out_shape[2]) if isinstance(ocr_out_shape[2], int) else OCR_V8_NUM_CLASSES
+        self.ocr_charset = OCR_V8_CHARS if self.ocr_num_classes == OCR_V8_NUM_CLASSES else CHARSET
+
         self.metadata = {
-            "version": "0.10.0",
+            "version": "0.12.0",
+            "model_revision": "v12b",
             "threshold": self.threshold,
             "max_chars": MAX_CHARS,
             "hold_frames": self.hold_frames,
-            "det_size": DET_SIZE,
+            "det_w": self.det_w,
+            "det_h": self.det_h,
+            "det_text_thresh": self.det_text_thresh,
             "ocr_batch": OCR_BATCH,
+            "ocr_crop_w": self.ocr_crop_w,
+            "ocr_num_classes": self.ocr_num_classes,
+            "ocr_pad_x": self.ocr_pad_x,
+            "ocr_stride": self.ocr_stride,
+            "max_single_ar": self.max_single_ar,
             "max_ocr_boxes": MAX_OCR_BOXES,
             "det_sha": _file_sha(det_path),
             "ocr_sha": _file_sha(ocr_path),
@@ -314,7 +343,7 @@ class FlinchPipeline:
         self._cached_boxes: list[tuple[int, int, int, int]] = []
         self._hold_boxes: list[tuple[tuple[int, int, int, int], int]] = []
         self._box_cache: list[tuple[int, int, int, int, np.ndarray, str]] = []
-        self._ocr_pad_buf = np.zeros((OCR_BATCH, 1, CROP_H, CROP_W), dtype=np.float32)
+        self._ocr_pad_buf = np.zeros((OCR_BATCH, 1, CROP_H, self.ocr_crop_w), dtype=np.float32)
 
     def reset(self, width: int = 0, height: int = 0) -> None:
         self._w = int(width)
@@ -344,9 +373,15 @@ class FlinchPipeline:
             chunk = boxes[start:start + OCR_BATCH]
             self._ocr_pad_buf.fill(0.0)
             for idx, box in enumerate(chunk):
-                self._ocr_pad_buf[idx] = prepare_line_crop(gray, box)
+                self._ocr_pad_buf[idx] = prepare_line_crop(
+                    gray,
+                    box,
+                    crop_w=self.ocr_crop_w,
+                    crop_h=CROP_H,
+                    pad_x=self.ocr_pad_x,
+                )
             logits = self.ocr_sess.run(None, {"crops": self._ocr_pad_buf})[0]
-            texts.extend(ctc_greedy_decode(logits[:len(chunk)]))
+            texts.extend(ctc_greedy_decode(logits[:len(chunk)], charset=self.ocr_charset))
         return texts
 
     def detect(self, frame: np.ndarray) -> list[tuple[int, int, int, int]]:
@@ -361,11 +396,19 @@ class FlinchPipeline:
             if int(diff.max()) <= 1:
                 return self._cached_boxes
 
-        det_bgr, det_scale, det_pad_x, det_pad_y = letterbox_image(frame, DET_SIZE)
+        det_bgr, det_scale, det_pad_x, det_pad_y = letterbox_image(frame, self.det_w, self.det_h)
         det_in = np.transpose(det_bgr.astype(np.float32) / 255.0, (2, 0, 1))[None, ...]
         det_logits = self.det_sess.run(None, {"image": det_in})[0][0]
         text_boxes, qr_boxes = extract_boxes(
-            det_logits, w, h, scale=det_scale, pad_x=det_pad_x, pad_y=det_pad_y, in_size=DET_SIZE
+            det_logits,
+            w,
+            h,
+            text_thresh=self.det_text_thresh,
+            scale=det_scale,
+            pad_x=det_pad_x,
+            pad_y=det_pad_y,
+            in_w=self.det_w,
+            in_h=self.det_h,
         )
 
         curr_boxes: list[tuple[int, int, int, int]] = [self._pad_box(*b, px=6, py=3) for b in qr_boxes]
@@ -376,7 +419,10 @@ class FlinchPipeline:
             for tb in text_boxes:
                 expanded_boxes.extend(_split_intercom_block(tb))
             text_boxes = expanded_boxes
-            chunk_groups = [_split_wide_box(tb) for tb in text_boxes]
+            chunk_groups = [
+                _split_wide_box(tb, max_single_ar=self.max_single_ar, stride_frac=self.ocr_stride)
+                for tb in text_boxes
+            ]
             total_chunks = sum(len(g) for g in chunk_groups)
             if total_chunks > 128:
                 order = sorted(range(len(text_boxes)), key=lambda idx: _box_priority(text_boxes[idx]), reverse=True)
@@ -430,7 +476,7 @@ class FlinchPipeline:
             texts = [_stitch_chunk_texts(chunk_texts[s:e]) for s, e in group_spans]
 
             n = len(text_boxes)
-            char_ids = np.array([_encode_chars(t) for t in texts], dtype=np.int64)
+            char_ids = np.array([encode_for_layout_v12(t) for t in texts], dtype=np.int64)
             geom = np.zeros((n, 6), dtype=np.float32)
             wf, hf = float(max(1, w)), float(max(1, h))
             for i, (bx, by, bw, bh) in enumerate(text_boxes):
